@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>レジ締めくん</title>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f4f6f8;
+      margin: 0;
+      padding: 16px;
+      color: #333;
+    }
+
+    .container {
+      max-width: 500px;
+      margin: auto;
+      background: white;
+      padding: 16px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+
+    h1 {
+      text-align: center;
+      margin-bottom: 16px;
+    }
+
+    .version {
+      font-size: 12px;
+      color: #888;
+      margin-left: 6px;
+      font-weight: normal;
+    }
+
+    h2 {
+      margin-top: 24px;
+      margin-bottom: 8px;
+      border-bottom: 2px solid #ddd;
+      padding-bottom: 4px;
+      font-size: 18px;
+    }
+
+    .row {
+      display: flex;
+      gap: 8px;
+      margin-bottom: 8px;
+      width: 100%;
+    }
+
+    .field {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      font-size: 14px;
+      min-width: 0;
+    }
+
+    input, select {
+      padding: 8px;
+      font-size: 16px;
+      border-radius: 6px;
+      border: 1px solid #ccc;
+      width: 100%;
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
+    .result {
+      background: #fafafa;
+      padding: 10px;
+      border-radius: 8px;
+      margin-bottom: 8px;
+    }
+
+    .result .label {
+      font-size: 14px;
+      color: #555;
+    }
+
+    .result .value {
+      font-size: 22px;
+      font-weight: bold;
+      margin-top: 2px;
+    }
+
+    .result .formula {
+      font-size: 12px;
+      color: #888;
+      margin-top: 2px;
+    }
+
+    @media (max-width: 480px) {
+      .row {
+        flex-direction: row;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>レジ締めくん <span class="version">v1.1</span></h1>
+
+    <h2>入力</h2>
+
+    <div class="row">
+      <div class="field">
+        <label>早番売上</label>
+        <input type="number" id="early" oninput="calculate()" />
+      </div>
+      <div class="field">
+        <label>早番人数</label>
+        <input type="number" id="earlyCount" oninput="calculate()" />
+      </div>
+    </div>
+
+    <div class="row">
+      <div class="field">
+        <label>遅番売上</label>
+        <input type="number" id="late" oninput="calculate()" />
+      </div>
+      <div class="field">
+        <label>遅番人数</label>
+        <input type="number" id="lateCount" oninput="calculate()" />
+      </div>
+    </div>
+
+    <div class="field">
+      <label>テイクアウト売上</label>
+      <input type="number" id="takeout" oninput="calculate()" />
+    </div>
+
+    <div class="field">
+      <label>出金合計</label>
+      <input type="number" id="withdraw" oninput="calculate()" />
+    </div>
+
+    <h2>赤伝票</h2>
+    <div id="redResults"></div>
+
+    <h2>売上帳</h2>
+
+    <div class="field">
+      <select id="mode" onchange="toggleMode(); calculate();">
+        <option value="shift">早番・遅番</option>
+        <option value="through">通し営業</option>
+      </select>
+    </div>
+
+    <div class="row" id="shiftHours">
+      <div class="field">
+        <label>早番営業時間</label>
+        <input type="number" id="earlyHours" value="5" oninput="calculate()" />
+      </div>
+      <div class="field">
+        <label>遅番営業時間</label>
+        <input type="number" id="lateHours" value="5" oninput="calculate()" />
+      </div>
+    </div>
+
+    <div class="field" id="throughField" style="display:none">
+      <label>通し営業時間</label>
+      <input type="number" id="throughHours" value="10" oninput="calculate()" />
+    </div>
+
+    <div id="ledgerResults"></div>
+
+  </div>
+
+  <script>
+
+    function yen(n){
+      return "¥" + Number(n).toLocaleString();
+    }
+
+    function result(label, value, formula){
+      return `
+        <div class="result">
+          <div class="label">${label}</div>
+          <div class="value">${value}</div>
+          <div class="formula">${formula}</div>
+        </div>
+      `;
+    }
+
+    function toggleMode(){
+      const mode = document.getElementById("mode").value;
+      const shift = document.getElementById("shiftHours");
+      const through = document.getElementById("throughField");
+
+      if(mode === "through"){
+        shift.style.display = "none";
+        through.style.display = "block";
+      }else{
+        shift.style.display = "flex";
+        through.style.display = "none";
+      }
+    }
+
+    function calculate() {
+
+      const early = Number(document.getElementById("early").value) || 0;
+      const late = Number(document.getElementById("late").value) || 0;
+      const takeout = Number(document.getElementById("takeout").value) || 0;
+      const withdraw = Number(document.getElementById("withdraw").value) || 0;
+
+      const earlyCount = Number(document.getElementById("earlyCount").value) || 0;
+      const lateCount = Number(document.getElementById("lateCount").value) || 0;
+
+      const total = early + late + takeout;
+      const insideTotal = early + late;
+
+      // 税計算
+      const tax10 = Math.floor(insideTotal / 11);
+      const tax8 = Math.floor(takeout / 13.5);
+      const taxTotal = tax10 + tax8;
+
+      const normal10 = insideTotal - tax10 - withdraw - 3000;
+      const normal8 = takeout - tax8;
+      const normalTotal = normal10 + normal8;
+
+      // モード
+      const mode = document.getElementById("mode").value;
+
+      const earlyHours = Number(document.getElementById("earlyHours").value) || 0;
+      const lateHours = Number(document.getElementById("lateHours").value) || 0;
+      const throughHours = Number(document.getElementById("throughHours").value) || 0;
+
+      const earlyPerPerson = earlyCount ? Math.floor(early / earlyCount) : 0;
+      const latePerPerson = lateCount ? Math.floor(late / lateCount) : 0;
+
+      const earlyPerHour = earlyHours ? Math.floor(early / earlyHours) : 0;
+      const latePerHour = lateHours ? Math.floor(late / lateHours) : 0;
+
+      const totalPeople = earlyCount + lateCount;
+      const totalPerPerson = totalPeople ? Math.floor(total / totalPeople) : 0;
+
+      const totalHoursShift = earlyHours + lateHours;
+      const totalPerHourShift = totalHoursShift ? Math.floor(total / totalHoursShift) : 0;
+
+      const totalPerHourThrough = throughHours ? Math.floor(total / throughHours) : 0;
+
+      // 赤伝票
+      document.getElementById("redResults").innerHTML = `
+        ${result("売上合計", yen(total), `${yen(early)} + ${yen(late)} + ${yen(takeout)}`)}
+        ${result("納税10%", yen(tax10), `(${yen(early)} + ${yen(late)}) ÷ 11`)}
+        ${result("納税8%", yen(tax8), `${yen(takeout)} ÷ 13.5`)}
+        ${result("納税合計", yen(taxTotal), `${yen(tax10)} + ${yen(tax8)}`)}
+        ${result("普通10%", yen(normal10), `(${yen(early)} + ${yen(late)}) − ${yen(tax10)} − ${yen(withdraw)} − ¥3,000`)}
+        ${result("普通8%", yen(normal8), `${yen(takeout)} − ${yen(tax8)}`)}
+        ${result("普通合計", yen(normalTotal), `${yen(normal10)} + ${yen(normal8)}`)}
+      `;
+
+      // 売上帳
+      if(mode === "shift"){
+
+        document.getElementById("ledgerResults").innerHTML = `
+          ${result("早÷人数", yen(earlyPerPerson), `${yen(early)} ÷ ${earlyCount || 0}`)}
+          ${result("早÷時間", yen(earlyPerHour), `${yen(early)} ÷ ${earlyHours || 0}`)}
+          ${result("遅÷人数", yen(latePerPerson), `${yen(late)} ÷ ${lateCount || 0}`)}
+          ${result("遅÷時間", yen(latePerHour), `${yen(late)} ÷ ${lateHours || 0}`)}
+          ${result("売上÷人数", yen(totalPerPerson), `${yen(total)} ÷ ${totalPeople || 0}`)}
+          ${result("売上÷時間", yen(totalPerHourShift), `${yen(total)} ÷ ${totalHoursShift || 0}`)}
+        `;
+
+      } else {
+
+        document.getElementById("ledgerResults").innerHTML = `
+          ${result("売上÷人数", yen(totalPerPerson), `${yen(total)} ÷ ${totalPeople || 0}`)}
+          ${result("売上÷時間", yen(totalPerHourThrough), `${yen(total)} ÷ ${throughHours || 0}`)}
+        `;
+
+      }
+    }
+
+    window.onload = function(){
+      toggleMode();
+      calculate();
+    };
+
+  </script>
+</body>
+</html>
